@@ -33,7 +33,7 @@ class Settings(BaseSettings):
 
     # --- Research integrations (all free) -------------------------------
     # ddgs backend(s) for web search. "duckduckgo" by default; other free ddgs engines
-    # (e.g. "duckduckgo,brave,mojeek,yahoo,google,yandex" or "auto") help when DuckDuckGo rate-limits.
+    # (e.g. "yahoo" or "auto") help when DuckDuckGo rate-limits.
     search_backend: str = "duckduckgo"
     search_min_interval_seconds: float = 2.0
     # Optional free OpenAlex key (https://openalex.org/settings/api) for a personal daily budget.

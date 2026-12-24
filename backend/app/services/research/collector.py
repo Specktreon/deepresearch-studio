@@ -126,7 +126,7 @@ async def run_search(ctx: RunContext, source_type: str, query: str, n: int) -> l
         results.extend(hits)
         if not hits and label.startswith("DuckDuckGo"):
             ctx.warn_once("ddg-empty", "DuckDuckGo returned no results. It may be blocking automated searches from "
-                          "this network; if this persists, set SEARCH_BACKEND (e.g. duckduckgo,brave,mojeek,yahoo,google,yandex).",
+                          "this network; if this persists, set SEARCH_BACKEND (e.g. yahoo).",
                           integration="duckduckgo")
         ctx.emit("search_completed", f"{label} returned {len(hits)} result(s) for “{query}”",
                  stage="searching", provider=label, query=query, count=len(hits))

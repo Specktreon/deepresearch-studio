@@ -135,6 +135,14 @@ async def test_duckduckgo_retries_empty_results_then_gives_up(monkeypatch, fast_
     assert len(calls) == DuckDuckGoSearch.attempts
 
 
+async def test_duckduckgo_retries_when_every_link_is_unusable(monkeypatch, fast_ddg):
+    batches = [[{"title": "opaque", "href": "/go/v1/abc", "body": ""}],
+               [{"title": "ok", "href": "https://example.com/a", "body": "b"}]]
+    monkeypatch.setattr(DuckDuckGoSearch, "_search_sync", lambda self, query, n: batches.pop(0))
+    hits = await DuckDuckGoSearch(get_settings()).search("q")
+    assert [h.url for h in hits] == ["https://example.com/a"]
+
+
 async def test_duckduckgo_persistent_rate_limit_raises(monkeypatch, fast_ddg):
     def fake(self, query, n):
         raise RatelimitException("202 Ratelimit")

@@ -34,10 +34,15 @@ def looks_like_docs(url: str) -> bool:
     return bool(_DOCS_PATTERN.search(host) or _DOCS_PATTERN.search(path))
 
 
+def _is_content_url(url: str | None) -> bool:
+    return bool(url) and url.startswith(("http://", "https://")) and domain_of(url) not in _SEARCH_ENGINE_HOSTS
+
+
 class DuckDuckGoSearch:
     name = "duckduckgo"
     category = "web"
-    attempts = 3
+    attempts = 5  # empty results are often transient, so allow several tries
+    throttle_attempts = 3  # rate limits and timeouts: give up sooner
 
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or get_settings()
@@ -62,10 +67,14 @@ class DuckDuckGoSearch:
         for attempt in range(1, self.attempts + 1):
             await self._limiter().wait()
             try:
-                rows = await asyncio.to_thread(self._search_sync, q[:400], n)
+                found = await asyncio.to_thread(self._search_sync, q[:400], n)
+                # Some engines return only ads or opaque relative links: treat that like an empty result.
+                rows = [r for r in found if _is_content_url(r.get("href") or r.get("url"))]
+                if not rows:
+                    raise DDGSException("No results found.")
                 break
             except (RatelimitException, TimeoutException) as exc:
-                if attempt == self.attempts:
+                if attempt >= self.throttle_attempts:
                     raise IntegrationError("DuckDuckGo", f"rate limited or timed out after {attempt} attempts; "
                                            "try again later", retryable=True) from exc
                 delay = 2.0 * 2 ** (attempt - 1)
@@ -83,8 +92,6 @@ class DuckDuckGoSearch:
         hits: list[SearchHit] = []
         for item in rows:
             url = item.get("href") or item.get("url")
-            if not url or not url.startswith(("http://", "https://")) or domain_of(url) in _SEARCH_ENGINE_HOSTS:
-                continue
             category = "docs" if (docs or looks_like_docs(url)) else "web"
             hits.append(
                 SearchHit(

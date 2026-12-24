@@ -79,7 +79,7 @@ No API key is required. All variables are optional.
 | `GITHUB_TOKEN` | – | Free token (no scopes). Without it: about 10 GitHub searches/minute. |
 | `OPENALEX_API_KEY` | – | Free key. Without it OpenAlex shares a small daily budget per IP address. |
 | `CONTACT_EMAIL` | – | Sent to OpenAlex/Crossref for their "polite pool" (fewer throttles). |
-| `SEARCH_BACKEND` | `duckduckgo` | `ddgs` backend(s). DuckDuckGo throttles automated searches; `duckduckgo,brave,mojeek,yahoo,google,yandex` or `auto` adds other free engines (an engine that fails is skipped and the search is retried). |
+| `SEARCH_BACKEND` | `duckduckgo` | `ddgs` backend(s). DuckDuckGo throttles automated searches; `yahoo` or `auto` uses other free engines instead. Empty results are retried up to 5 times. |
 
 Tokens live only on the backend. The API never returns them; `/api/settings` only reports whether each one is set.
 
