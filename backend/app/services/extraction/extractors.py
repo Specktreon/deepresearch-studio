@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from urllib.parse import urljoin
 
 import requests
@@ -16,7 +17,7 @@ import trafilatura
 from app.core.config import Settings, get_settings
 from app.core.errors import IntegrationError, UnsafeURLError
 from app.core.security import sanitize_text, validate_public_url
-from app.services.extraction.html_text import html_to_text
+from app.services.extraction.html_text import embedded_article_text, html_to_text
 from app.services.http import USER_AGENT
 from app.services.types import ExtractedDocument
 
@@ -24,6 +25,9 @@ log = logging.getLogger(__name__)
 
 _BINARY_EXT = (".pdf", ".zip", ".gz", ".tar", ".exe", ".dmg", ".png", ".jpg", ".jpeg", ".gif", ".mp4", ".mp3")
 _SERVICE = "Page fetch"
+_MIN_TEXT_CHARS = 200
+_PLACEHOLDER = re.compile(r"(enable|activate|requires?|turn on) javascript|javascript is (disabled|required)"
+                          r"|activer javascript", re.I)
 
 
 class TrafilaturaExtractor:
@@ -70,7 +74,9 @@ class TrafilaturaExtractor:
                     if resp.status_code == 429:
                         raise IntegrationError(_SERVICE, "rate limited (HTTP 429)", retryable=True)
                     if resp.status_code >= 400:
-                        raise IntegrationError(_SERVICE, f"HTTP {resp.status_code}")
+                        blocked = resp.status_code in (401, 403)
+                        raise IntegrationError(_SERVICE, f"HTTP {resp.status_code}"
+                                               + (", the site does not allow automated reading" if blocked else ""))
                     ctype = resp.headers.get("content-type", "").lower()
                     if not any(t in ctype for t in ("text/html", "text/plain", "application/xhtml")):
                         raise IntegrationError(_SERVICE, f"unsupported content type: {ctype or 'unknown'}")
@@ -93,11 +99,13 @@ class TrafilaturaExtractor:
                 text, fallback_title, fallback_meta = html_to_text(raw)
                 title = title or fallback_title
                 published = published or fallback_meta.get("article:published_time") or fallback_meta.get("date")
+            if len(text.strip()) < _MIN_TEXT_CHARS or _is_placeholder(text):
+                text = embedded_article_text(raw)
         else:
             text = raw
         text = sanitize_text(text, self.settings.max_document_chars)
-        if len(text) < 200:
-            raise IntegrationError(_SERVICE, "page has too little readable text (may require JavaScript)")
+        if len(text) < _MIN_TEXT_CHARS:
+            raise IntegrationError(_SERVICE, "the page needs JavaScript or has almost no text")
         return ExtractedDocument(
             url=final_url,
             title=title[:500],
@@ -106,6 +114,11 @@ class TrafilaturaExtractor:
             published_date=str(published)[:40] if published else None,
             extra={"description": description[:500]},
         )
+
+
+def _is_placeholder(text: str) -> bool:
+    """True for short "turn on JavaScript" notices served in place of the article."""
+    return len(text) < 1_000 and bool(_PLACEHOLDER.search(text))
 
 
 def _read_capped(resp: requests.Response, limit: int) -> bytes:

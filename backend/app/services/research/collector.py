@@ -274,8 +274,8 @@ async def collect_hit(ctx: RunContext, hit: SearchHit, sq: ResearchSubquestion, 
                 src.fetch_status = "snippet_only"
             else:
                 src.fetch_status = "failed"
-            ctx.emit("source_failed", f"[{link.citation_key}] could not extract page ({msg[:160]})"
-                     + ("; using search snippet" if src.snippet else ""),
+            ctx.emit("source_failed", f"[{link.citation_key}] full page not available ({msg[:160]}); "
+                     + ("continuing with its search summary" if src.snippet else "skipping this source"),
                      level="warning", stage="collecting", citation_key=link.citation_key)
     else:
         src.content = src.snippet

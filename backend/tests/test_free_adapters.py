@@ -196,3 +196,40 @@ def test_trafilatura_blocks_private_redirect(monkeypatch):
                         lambda self, url, **kw: _FakeResp(302, headers={"location": "http://169.254.169.254/x"}))
     with pytest.raises(IntegrationError, match="blocked unsafe URL"):
         TrafilaturaExtractor(get_settings())._extract_sync("https://example.com/a")
+
+
+def _serve(monkeypatch, body: str, status: int = 200):
+    monkeypatch.setattr("app.services.extraction.extractors.validate_public_url", lambda u: u)
+    monkeypatch.setattr(requests.Session, "get", lambda self, url, **kw: _FakeResp(
+        status, body.encode(), {"content-type": "text/html; charset=utf-8"}))
+
+
+def test_javascript_page_uses_embedded_article(monkeypatch):
+    data = {"menu": [{"title": "Home", "text": "Menu text"}],
+            "node": {"introduction": "<p>Officers raided a factory.</p>",
+                     "body": "<p>" + "The raid found counterfeit goods in three zones. " * 12 + "</p>"}}
+    _serve(monkeypatch, "<html><head><title>Raid</title></head><body><div id='app'>Loading</div><script>"
+           f"window.SERVER_DATA={json.dumps(data)};run()</script></body></html>")
+    doc = TrafilaturaExtractor(get_settings())._extract_sync("https://example.com/a")
+    assert doc.text.startswith("Officers raided a factory.")
+    assert "three zones" in doc.text and "<p>" not in doc.text and "Menu text" not in doc.text
+
+
+def test_javascript_page_without_article_still_fails(monkeypatch):
+    _serve(monkeypatch, '<html><body>Loading<script>window.D={"a":{"text":"short"}}</script>'
+           "<script>window.E={broken</script></body></html>")
+    with pytest.raises(IntegrationError, match="needs JavaScript"):
+        TrafilaturaExtractor(get_settings())._extract_sync("https://example.com/a")
+
+
+def test_blocked_page_explains_why(monkeypatch):
+    _serve(monkeypatch, "denied", status=403)
+    with pytest.raises(IntegrationError, match="does not allow automated reading"):
+        TrafilaturaExtractor(get_settings())._extract_sync("https://example.com/a")
+
+
+def test_enable_javascript_notice_is_not_an_article(monkeypatch):
+    notice = "JavaScript is disabled in your browser. Please enable JavaScript to proceed. " + "Check your network. " * 12
+    _serve(monkeypatch, f"<html><body><main><p>{notice}</p></main></body></html>")
+    with pytest.raises(IntegrationError, match="needs JavaScript"):
+        TrafilaturaExtractor(get_settings())._extract_sync("https://example.com/a")

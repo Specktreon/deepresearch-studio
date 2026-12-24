@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from html import unescape
 from html.parser import HTMLParser
@@ -64,6 +65,41 @@ def html_to_text(html: str) -> tuple[str, str, dict]:
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     text = re.sub(r"\n\s*\n+", "\n\n", text)
     return text.strip(), parser.title.strip(), parser.meta
+
+
+_SCRIPT = re.compile(r"<script[^>]*>(.*?)</script>", re.S | re.I)
+_JSON_START = re.compile(r"^\s*(?:(?:window|self|globalThis)\.[\w$.]+\s*=\s*)?(?=[{\[])")
+_PROSE_KEYS = ("introduction", "intro", "articlebody", "body", "content", "text", "html")
+_MIN_EMBEDDED_CHARS = 400
+
+
+def embedded_article_text(html: str) -> str:
+    """Article text that a JavaScript-rendered page ships as JSON inside its <script> tags.
+
+    The JSON is only parsed, never executed. Text is taken from the single object holding the most prose, so
+    menus, footers and teasers elsewhere in the data are not mixed in. Returns "" when nothing substantial exists.
+    """
+    best = ""
+    for script in _SCRIPT.findall(html):
+        start = _JSON_START.match(script)
+        if not start:
+            continue
+        try:
+            data, _ = json.JSONDecoder().raw_decode(script, start.end())
+        except (ValueError, RecursionError):
+            continue
+        stack = [data]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, list):
+                stack.extend(node)
+            elif isinstance(node, dict):
+                stack.extend(node.values())
+                fields = {str(k).lower(): v for k, v in node.items() if isinstance(v, str)}
+                text = "\n\n".join(html_to_text(fields[k])[0] for k in _PROSE_KEYS if fields.get(k))
+                if len(text) > len(best):
+                    best = text
+    return best if len(best) >= _MIN_EMBEDDED_CHARS else ""
 
 
 _WORD = re.compile(r"[a-z0-9]{3,}")
